@@ -1,0 +1,45 @@
+# One Kubernetes cluster, made in the way you choose: k3s, kind or kubeadm.
+apiVersion: wheels/draft
+kind: Spot
+metadata: {name: kubernetes}
+
+spec:
+  title: A Kubernetes cluster, made by k3s, kind or kubeadm
+  description: |
+    A small cluster of your own, with nothing installed in it: no ingress controller and no
+    add-ons. Use it from your machine with kubectl, and give your Services addresses. k3s makes
+    it by default; kind and kubeadm are the other choices.
+  tags: [kubernetes, k3s, kind, kubeadm]
+
+  kubernetes:
+    # Which VMs each strategy uses; the others aren't made. The first strategy is the default,
+    # and `wheels spot start kubernetes --k8s <strategy>` takes another.
+    strategies:
+      k3s: {nodes: [main, node1]}     # the first node is the server, the others join it
+      kind: {nodes: [main]}           # the whole cluster is a container in one VM
+      kubeadm: {control: [main], workers: [node1], cni: flannel}
+
+  recipes:
+    kvm:
+      # In a public VPC, the API and a Service of type LoadBalancer get addresses of your home
+      # network. In any other, the subnet is private, and `spot start` says so.
+      network:
+        subnets:
+          main: {public: true}
+
+      vms:
+        # The control plane, and with k3s and kind your pods too. min is the least that
+        # `spot start --memory main=<size>` takes, for a small server.
+        - name: main
+          vm: wheels-labs/ubuntu-26.04:v0.1.2
+          subnet: main
+          cpu: 4
+          memory: 8Gi
+          min: {memory: 4Gi}
+
+        # The worker. With kubeadm, all your pods run here.
+        - name: node1
+          vm: wheels-labs/ubuntu-26.04:v0.1.2
+          subnet: main
+          cpu: 2
+          memory: 2Gi
