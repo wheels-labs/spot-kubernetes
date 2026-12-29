@@ -1,0 +1,104 @@
+#!/bin/bash
+# Tries one variant on a server, from its first start to its end, before a release of this spot:
+#
+#   test/live k3s|kind|kubeadm [options of `wheels spot start`, such as --vpc default]
+#
+# It needs a `wheels` that's set up for a server, and kubectl. In the environment, when they're needed:
+#   SERVER   the server's address, when its name in wheels' settings is known only to SSH
+#   OUTSIDE  in a public subnet, a command that runs a command line on the server's network, such as "ssh
+#            server", when this machine isn't on it
+#   KEEP     1 leaves the session, and the copy of the spot that it's from
+set -euo pipefail
+variant=$1
+shift
+session=live-$variant
+spot=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+exec 3>&1 # for finish: bash runs it with the output of the command that failed, which can be /dev/null
+finish() {
+  code=$?
+  exec >&3 2>&1
+  if [ -n "${KEEP:-}" ]; then
+    echo "kept: $session, with its spot in $work"
+  else
+    wheels spot destroy "$session" --yes >/dev/null || code=1
+    rm -rf "$work"
+  fi
+  if [ $code = 0 ]; then echo "PASS $variant"; else echo "FAIL $variant"; fi
+  exit $code
+}
+trap finish EXIT
+step() { echo "== $(date +%T) $*"; }
+# What a command prints in control, without what a login there prints first.
+in_control() { wheels spot shell "$session" <<<"echo; echo '--- output'; $1" 2>/dev/null | sed '1,/^--- output$/d'; }
+# A container of the session that's in no cluster: it hears of the addresses by ARP, as any machine there.
+probe() { wheels spot shell "$session" --container probe <<<"$1" 2>/dev/null; }
+outside() { if [ -n "${OUTSIDE:-}" ]; then $OUTSIDE "$1"; else bash -c "$1"; fi; }
+until_ok() { # says $1 when the rest doesn't succeed within a minute
+  local what=$1 end=$((SECONDS + 60))
+  shift
+  until "$@"; do
+    if [ $SECONDS -ge $end ]; then echo "not within a minute: $what"; return 1; fi
+    sleep 2
+  done
+}
+
+cp -r "$spot" "$work/spot-kubernetes"
+rm -rf "$work/spot-kubernetes/.git"
+sed -i 's|^      # Made for each session, and only its steps get them.|      containers:\n        - {name: probe, image: docker.io/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028, command: [sleep, infinity], memory: 64Mi, subnet: nodes}\n&|' \
+  "$work/spot-kubernetes/spot.yaml"
+
+step "start"
+wheels spot start "$work/spot-kubernetes" --name "$session" --variant "$variant" "$@" 2>&1 | tee "$work/start"
+wheels spot status "$session" | tee "$work/status"
+nodes=2; if [ "$variant" = kind ]; then nodes=1; fi
+grep -q "$nodes of $nodes nodes ready" "$work/status"
+
+step "a Service"
+in_control "kubectl create deployment web --image registry.k8s.io/e2e-test-images/agnhost:2.53 -- /agnhost netexec --http-port=80
+kubectl expose deployment web --type LoadBalancer --port 80
+kubectl rollout status deployment/web --timeout=180s" >/dev/null
+private=$(in_control "kubectl get service web -o 'jsonpath={.status.loadBalancer.ingress[0].ip}'")
+[ "${private##*.}" = 200 ]
+api=${private%.*}.250
+
+public=$(wheels spot status "$session" | sed -n 's/^ *service default\/web 80\/TCP: \([0-9.]*\).*/\1/p')
+api_public=$(sed -n 's/.*API at https:\/\/\([0-9.]*\):6443.*/\1/p' "$work/status")
+service_answers() { probe "wget -qO- -T 5 http://$private/hostname" | grep -q '^web-'; }
+api_answers() { probe "nc -w 5 $api 6443 </dev/null && echo open" | grep -q open; }
+public_answers() { [ "$(outside "curl -sm 5 http://$public/hostname" | cut -c1-4)" = web- ]; }
+public_api_answers() { [[ "$(outside "curl -skm 5 -o /dev/null -w '%{http_code}' https://$api_public:6443/version")" =~ ^(200|401|403)$ ]]; }
+answers() {
+  until_ok "$1: the Service at $private" service_answers
+  until_ok "$1: the API at $api" api_answers
+  if [ "$public" != "$private" ]; then
+    until_ok "$1: the Service at $public" public_answers
+    until_ok "$1: the API at $api_public" public_api_answers
+  fi
+}
+answers "new"
+
+if [ "$public" = "$private" ]; then
+  step "kubectl on this machine"
+  wheels spot expose "$session" control 6443 >/dev/null
+  (umask 077 && wheels spot kubeconfig "$session" >"$work/kubeconfig")
+  until_ok "kubectl" kubectl --kubeconfig "$work/kubeconfig" --request-timeout 5s get nodes
+  port=$(in_control "kubectl get service web -o 'jsonpath={.spec.ports[0].nodePort}'")
+  step "the Service's node port, exposed"
+  exposed=$(wheels spot expose "$session" control "$port" | sed -n "s/ → control:$port .*//p" | tr -d ' ')
+  node_port_answers() { [ "$(curl -sm 5 "http://${SERVER:-${exposed%:*}}:${exposed##*:}/hostname" | cut -c1-4)" = web- ]; }
+  until_ok "the node port at $exposed" node_port_answers
+  at_vm=$(in_control "curl -sm 5 http://\$(hostname -I | cut -d' ' -f1):$port/hostname")
+  [ "${at_vm%%-*}" = web ]
+fi
+
+step "a pause"
+wheels spot pause "$session" >/dev/null
+wheels spot start --name "$session" 2>&1 | tee "$work/again"
+if grep -q "provision 1" "$work/again"; then echo "the steps ran again"; exit 1; fi
+answers "after a pause"
+
+step "the steps once more"
+wheels spot provision "$session" >"$work/provision" 2>&1 || { cat "$work/provision"; exit 1; }
+answers "after the steps"
+wheels spot status "$session" >/dev/null
