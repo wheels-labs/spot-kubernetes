@@ -15,11 +15,15 @@ ca=$(control sudo -n cat /etc/kubernetes/pki/ca.crt)
 hash=$(echo "$ca" | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -d' ' -f1)
 sed -i "s/CA_HASH/$hash/" kubeadm/join.yaml
 
-# The token lives for an hour, and a start can go on much later: then control gets it again.
+# The token lives for an hour, and a start can go on much later: then control gets it again. One that's good for
+# some minutes more stays, as another worker can be joining with it.
 control sudo -n sh -s <<END
 set -eu
 export KUBECONFIG=/etc/kubernetes/admin.conf
-if ! kubectl -n kube-system get secret bootstrap-token-${WHEELS_SECRET_JOIN_TOKEN%.*} >/dev/null 2>&1; then
+secret=bootstrap-token-${WHEELS_SECRET_JOIN_TOKEN%.*}
+ends=\$(kubectl -n kube-system get secret \$secret --ignore-not-found -o 'jsonpath={.data.expiration}' | base64 -d)
+if [ -z "\$ends" ] || [ "\$(date -d "\$ends" +%s)" -lt "\$((\$(date +%s) + 600))" ]; then
+  kubectl -n kube-system delete secret \$secret --ignore-not-found >/dev/null
   config=\$(umask 077 && mktemp /run/join.XXXXXX)
   trap 'rm -f "\$config"' EXIT
   cat >"\$config" <<CONFIG
