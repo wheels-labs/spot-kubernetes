@@ -81,10 +81,10 @@ spec:
           memory: 2Gi
           disk: 20Gi
 
-      # Made for each session, and only its steps get them. Both are made in every variant.
+      # Made for each session, and only its steps get them.
       secrets:
-        - k3s_token                            # for k3s
-        - {name: join_token, format: kubeadm}  # for kind and kubeadm
+        - {name: k3s_token, variants: [k3s]}
+        - {name: join_token, format: kubeadm, variants: [kind, kubeadm]}
 
       # What each tool is, by checksum. The README says how to move to another version.
       downloads:
