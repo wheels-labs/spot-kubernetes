@@ -1,4 +1,5 @@
-# One Kubernetes cluster, made in the way you choose: k3s, kind or kubeadm.
+# One Kubernetes cluster, made in the way you choose: k3s, kind or kubeadm. The steps below make it,
+# each with its tool's own config file, in the folder with the tool's name.
 apiVersion: wheels/draft
 kind: Spot
 metadata: {name: kubernetes}
@@ -6,18 +7,52 @@ metadata: {name: kubernetes}
 spec:
   title: A Kubernetes cluster, made by k3s, kind or kubeadm
   description: |
-    A small cluster of your own, with nothing installed in it: no ingress controller and no
-    add-ons. Use it from your machine with kubectl, and give your Services addresses. k3s makes
-    it by default; kind and kubeadm are the other choices.
+    A small cluster of your own, with MetalLB, so that your Services get addresses, and nothing
+    else installed in it. Use it from your machine with kubectl. k3s makes it by default; kind and
+    kubeadm are the other choices.
   tags: [kubernetes, k3s, kind, kubeadm]
 
+  # `wheels spot start kubernetes --set <name>=<value>` changes one.
+  values:
+    metallb:
+      description: Install MetalLB, which gives Services of type LoadBalancer their addresses
+      default: true
+    pod_cidr:
+      description: The pods' range, fixed once the cluster is made
+      default: 10.42.0.0/16
+    service_cidr:
+      description: The Services' own range, fixed once the cluster is made
+      default: 10.43.0.0/16
+
+  # `--variant <name>` takes another than the first. Each has the ranges that its tool has by itself.
+  variants:
+    k3s:
+      description: A k3s server and an agent; both run your pods
+      vms: [control, node1]
+    kind:
+      description: One node, a container in the VM's Docker
+      vms: [control]
+      values: {pod_cidr: 10.244.0.0/16, service_cidr: 10.96.0.0/16}
+    kubeadm:
+      description: A control plane and a worker, with flannel; only the worker runs your pods
+      vms: [control, node1]
+      values: {pod_cidr: 10.244.0.0/16, service_cidr: 10.96.0.0/12}
+
+  # The files that are filled in with the values and the session's addresses before a step runs.
+  templates:
+    - {file: k3s/config.yaml, variants: [k3s]}
+    - {file: k3s/agent.yaml, variants: [k3s]}
+    - {file: k3s/session.yaml, variants: [k3s]}
+    - {file: kind/cluster.yaml, variants: [kind]}
+    - {file: kubeadm/cluster.yaml, variants: [kubeadm]}
+    - {file: kubeadm/join.yaml, variants: [kubeadm]}
+    - {file: kubeadm/flannel.yaml, variants: [kubeadm]}
+    - metallb/pool.yaml
+
   kubernetes:
-    # Which VMs each strategy uses; the others aren't made. The first strategy is the default,
-    # and `wheels spot start kubernetes --k8s <strategy>` takes another.
-    strategies:
-      k3s: {nodes: [control, node1]}  # the first node is the server, the others join it
-      kind: {nodes: [control]}        # the whole cluster is a container in one VM
-      kubeadm: {control: [control], workers: [node1], cni: flannel}
+    # Each variant's steps leave the admin's kubeconfig here, for `wheels spot kubeconfig`.
+    kubeconfig: {vm: control, path: /etc/kubeconfig}
+    api: pool  # the API answers at .250 of the subnet, which common/api-address.sh gives to control
 
   recipes:
     kvm:
@@ -36,6 +71,7 @@ spec:
           cpu: 4
           memory: 8Gi
           min: {memory: 4Gi}
+          disk: 20Gi  # the image has 10, and kind fills most of that by itself
 
         # The worker. With kubeadm, all your pods run here.
         - name: node1
@@ -43,3 +79,93 @@ spec:
           subnet: nodes
           cpu: 2
           memory: 2Gi
+          disk: 20Gi
+
+      # Made for each session, and only its steps get them.
+      secrets:
+        - {name: k3s_token, variants: [k3s]}
+        - {name: join_token, format: kubeadm, variants: [kind, kubeadm]}
+
+      # What each tool is, by checksum. The README says how to move to another version.
+      downloads:
+        # k3s v1.37.4+k3s1: the program, and the images of its own pods.
+        - url: https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s
+          sha256: ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107
+          to: /usr/local/bin/k3s
+          mode: "0755"
+          variants: [k3s]
+        - url: https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-airgap-images-amd64.tar.zst
+          sha256: 9bd1081c012605c23abab108706f6b6e6a21901018c7525ae189893dbfe7dc08
+          to: /var/lib/rancher/k3s/agent/images/k3s-airgap-images-amd64.tar.zst
+          variants: [k3s]
+
+        # kind v0.33.0, and its node image kindest/node:v1.37.0 in the three parts that kind/image.json names.
+        - url: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          sha256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+          to: /usr/local/bin/kind
+          mode: "0755"
+          on: [control]
+          variants: [kind]
+        - url: https://registry-1.docker.io/v2/kindest/node/blobs/sha256:24f646398ba8fe575fbdcf6f48831e3a88d0853da8ecc9d2774168070e5a3bea
+          sha256: 24f646398ba8fe575fbdcf6f48831e3a88d0853da8ecc9d2774168070e5a3bea
+          to: /var/lib/spot-kubernetes/image/config.json
+          on: [control]
+          variants: [kind]
+        - url: https://registry-1.docker.io/v2/kindest/node/blobs/sha256:0f4652d050f3c6ffe3ddb41b6ad229c7caa44837fd12f274e5c41b6fdeb9d83f
+          sha256: 0f4652d050f3c6ffe3ddb41b6ad229c7caa44837fd12f274e5c41b6fdeb9d83f
+          to: /var/lib/spot-kubernetes/image/base.tar.gz
+          on: [control]
+          variants: [kind]
+        - url: https://registry-1.docker.io/v2/kindest/node/blobs/sha256:57379602c2b924a73470293356a07430048a968d7f4e82eb6fe600956e2e39ac
+          sha256: 57379602c2b924a73470293356a07430048a968d7f4e82eb6fe600956e2e39ac
+          to: /var/lib/spot-kubernetes/image/kubernetes.tar.gz
+          on: [control]
+          variants: [kind]
+
+        # kubeadm: containerd v2.4.4, runc v1.6.1, and the packages of Kubernetes v1.37.4.
+        - url: https://github.com/containerd/containerd/releases/download/v2.4.4/containerd-2.4.4-linux-amd64.tar.gz
+          sha256: 303459653ef8ca12ed05e636a7c0e320e5b801d71db10f66cb65e01add55c39b
+          to: /var/lib/spot-kubernetes/containerd.tar.gz
+          variants: [kubeadm]
+        - url: https://github.com/opencontainers/runc/releases/download/v1.6.1/runc.amd64
+          sha256: 6365b6142b042ad76e8bee7e9d2e55713f6ff67e7a764590257fc70b1a63fac8
+          to: /var/lib/spot-kubernetes/runc
+          variants: [kubeadm]
+        - url: https://pkgs.k8s.io/core:/stable:/v1.37/deb/amd64/kubernetes-cni_1.9.1-1.1_amd64.deb
+          sha256: 4cd72d8cef4499d3dc410874287b40e8b4241e0772938c5820cbee37986c1d93
+          to: /var/lib/spot-kubernetes/packages/kubernetes-cni.deb
+          variants: [kubeadm]
+        - url: https://pkgs.k8s.io/core:/stable:/v1.37/deb/amd64/cri-tools_1.37.0-1.2_amd64.deb
+          sha256: 3495fdfb3a30c5bc324845a284aee6fd69ce0f446e1cb21a0548a9ba083fc5b9
+          to: /var/lib/spot-kubernetes/packages/cri-tools.deb
+          variants: [kubeadm]
+        - url: https://pkgs.k8s.io/core:/stable:/v1.37/deb/amd64/kubelet_1.37.4-1.1_amd64.deb
+          sha256: 4c57e7f9edf87cfb0bd4cdaad6c6fdf1a999d546eaf3cfbc147738f5c2475dcb
+          to: /var/lib/spot-kubernetes/packages/kubelet.deb
+          variants: [kubeadm]
+        - url: https://pkgs.k8s.io/core:/stable:/v1.37/deb/amd64/kubectl_1.37.4-1.1_amd64.deb
+          sha256: c739d848a3f7bad922a769e881e41f0262c5d8fbe49db14d79b49abccf278aa6
+          to: /var/lib/spot-kubernetes/packages/kubectl.deb
+          variants: [kubeadm]
+        - url: https://pkgs.k8s.io/core:/stable:/v1.37/deb/amd64/kubeadm_1.37.4-1.1_amd64.deb
+          sha256: 6d3d87649c87bd049ed36a924a8e0db67952f925c07d2e84274f5c746fce947c
+          to: /var/lib/spot-kubernetes/packages/kubeadm.deb
+          variants: [kubeadm]
+
+      # The steps, in order. Each can run again: `wheels spot provision <session>`.
+      provision:
+        - {script: ./common/check.sh}
+        - {script: ./common/api-address.sh, on: [control]}
+
+        - {script: ./k3s/install.sh, on: [control], variants: [k3s]}
+        - {script: ./k3s/install.sh, on: [node1], variants: [k3s]}
+
+        - {script: ./kind/docker.sh, on: [control], variants: [kind]}
+        - {script: ./kind/cluster.sh, on: [control], variants: [kind]}
+
+        - {script: ./kubeadm/node.sh, variants: [kubeadm]}
+        - {script: ./kubeadm/control.sh, on: [control], variants: [kubeadm]}
+        - {script: ./kubeadm/join.sh, on: [node1], variants: [kubeadm]}
+        - {script: ./kubeadm/ready.sh, on: [control], variants: [kubeadm]}
+
+        - {script: ./metallb/install.sh, on: [control]}

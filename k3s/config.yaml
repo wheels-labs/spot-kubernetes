@@ -1,0 +1,9 @@
+# The config of the k3s server, as https://docs.k3s.io/cli/server has it. Put your own in its place with
+#   wheels spot start kubernetes --file k3s/config.yaml=./mine.yaml
+# What k3s must know of the session, such as its addresses, is in session.yaml, which k3s reads after this
+# one. The agents' config is agent.yaml: they refuse what only a server knows.
+disable:
+  - traefik    # no ingress controller: install the one that you want to try
+  - servicelb  # MetalLB gives Services their addresses
+cluster-cidr: {{ .values.pod_cidr }}
+service-cidr: {{ .values.service_cidr }}

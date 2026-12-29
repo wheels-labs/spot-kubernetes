@@ -1,0 +1,1 @@
+[{"Config":"config.json","RepoTags":["kindest/node:v1.37.0"],"Layers":["base.tar.gz","kubernetes.tar.gz"]}]

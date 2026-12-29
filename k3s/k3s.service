@@ -1,0 +1,23 @@
+# As k3s's own installer writes it. ROLE is server or agent.
+[Unit]
+Description=k3s ROLE
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+TimeoutStartSec=0
+Restart=always
+RestartSec=5s
+ExecStartPre=-/sbin/modprobe br_netfilter
+ExecStartPre=-/sbin/modprobe overlay
+ExecStart=/usr/local/bin/k3s ROLE
+
+[Install]
+WantedBy=multi-user.target

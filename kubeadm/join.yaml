@@ -1,0 +1,14 @@
+# kubeadm's config of a worker. join.sh puts the hash of the cluster's CA in, which is there only once
+# the control plane is made.
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: JoinConfiguration
+discovery:
+  bootstrapToken:
+    token: {{ .secrets.join_token }}
+    apiServerEndpoint: {{ .session.pool.api }}:6443
+    caCertHashes: ["sha256:CA_HASH"]
+nodeRegistration:
+  name: {{ .vm }}
+  criSocket: unix:///run/containerd/containerd.sock
+  kubeletExtraArgs:
+    - {name: node-ip, value: {{ (index .session.vms .vm).address }}}

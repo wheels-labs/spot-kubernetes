@@ -1,0 +1,16 @@
+[Unit]
+Description=The node of kind's cluster, and the way to it
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+# A restart of Docker stops the node and forgets the way to it.
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/spot-kubernetes.env
+ExecStart=/usr/local/lib/spot-kubernetes/kind-start
+
+[Install]
+WantedBy=multi-user.target docker.service

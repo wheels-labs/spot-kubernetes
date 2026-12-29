@@ -1,0 +1,40 @@
+# kind's cluster file, as https://kind.sigs.k8s.io/docs/user/configuration has it. kind reads it once, when it
+# makes the cluster. For another, copy this one, change it, and start with
+#   wheels spot start kubernetes --variant kind --file kind/cluster.yaml=./mine.yaml
+# Keep the lines with the session's addresses: without them nobody reaches the API from outside the VM.
+{{- $control := .session.vms.control.address }}
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  # The API's address in the session.
+  apiServerAddress: {{ .session.pool.api }}
+  apiServerPort: 6443
+  podSubnet: {{ .values.pod_cidr }}
+  serviceSubnet: {{ .values.service_cidr }}
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0  # the one that spot.yaml downloads
+    extraPortMappings:
+      # The API at the VM's own address too, for `wheels spot expose <session> control 6443`.
+      - {containerPort: 6443, hostPort: 6443, listenAddress: {{ $control }}, protocol: TCP}
+kubeadmConfigPatches:
+  # The names and addresses that the API's certificate has.
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      certSANs:
+        - localhost
+        - 127.0.0.1
+        - {{ $control }}
+        - {{ .session.pool.api }}
+{{- if .session.pool.api_public }}
+        - {{ .session.pool.api_public }}
+{{- end }}
+{{- if .session.domain }}
+        - api.{{ .session.domain }}
+{{- end }}
+  # In place of kind's own token, which is the same in every cluster, while this API is reached from outside.
+  - |
+    kind: InitConfiguration
+    bootstrapTokens:
+      - token: {{ .secrets.join_token }}

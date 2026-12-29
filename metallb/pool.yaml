@@ -1,0 +1,25 @@
+# The addresses that MetalLB gives to Services: those that the session keeps for them, .200 to .249 of the subnet.
+{{- if .session.pool.public }}
+# In a public subnet, a Service gets one that has an address of the home network too. When none is free it
+# waits, unless it asks for a private one with the annotation metallb.io/address-pool: private.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: public, namespace: metallb-system}
+spec:
+  addresses:
+{{- range $private, $public := .session.pool.public }}
+    - {{ $private }}/32  # {{ $public }}
+{{- end }}
+---
+{{- end }}
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: private, namespace: metallb-system}
+spec:
+  autoAssign: {{ if .session.pool.public }}false{{ else }}true{{ end }}
+  addresses: [PRIVATE]
+---
+# On layer 2: a node answers ARP for each address.
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata: {name: session, namespace: metallb-system}
