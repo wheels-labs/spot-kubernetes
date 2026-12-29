@@ -1,0 +1,8 @@
+# The images of Kubernetes v1.37.4, each with its digest. The second column says who needs it.
+registry.k8s.io/pause:3.10.2 all sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+registry.k8s.io/kube-proxy:v1.37.4 all sha256:17f827b6639526fe989761cc7604025506189ed31cd16c9400c711cdf6bdce7f
+registry.k8s.io/coredns/coredns:v1.14.6 all sha256:900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
+registry.k8s.io/kube-apiserver:v1.37.4 control sha256:f5047cb8d8f62ba5839d6bdff81857c87674f456f32137c98d7e76265b3ed62f
+registry.k8s.io/kube-controller-manager:v1.37.4 control sha256:4346f683d7ae1593d4a256cf6adb18acb80bacc99a147a10c1bab03d591c7c58
+registry.k8s.io/kube-scheduler:v1.37.4 control sha256:30b53ba2fbd7bfc563614875be6d6f7c17816c4203f4fcee4ce6224e26d5566e
+registry.k8s.io/etcd:3.7.0-0 control sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5

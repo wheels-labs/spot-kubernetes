@@ -1,0 +1,42 @@
+# kubeadm's config of the control plane, as https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4 has
+# it. kubeadm reads it once, when it makes the cluster. For another, copy this one, change it, and start with
+#   wheels spot start kubernetes --variant kubeadm --file kubeadm/cluster.yaml=./mine.yaml
+# Keep the session's part: the addresses, the certificate's names, and the token that node1 joins with.
+{{- $control := .session.vms.control.address }}
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: {{ $control }}
+  bindPort: 6443
+bootstrapTokens:
+  - token: {{ .secrets.join_token }}
+    ttl: 1h0m0s
+nodeRegistration:
+  name: control
+  criSocket: unix:///run/containerd/containerd.sock
+  kubeletExtraArgs:
+    - {name: node-ip, value: {{ $control }}}
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v1.37.4  # of the packages in spot.yaml and the images in images.txt
+clusterName: {{ .session.name }}
+controlPlaneEndpoint: {{ .session.pool.api }}:6443
+networking:
+  podSubnet: {{ .values.pod_cidr }}
+  serviceSubnet: {{ .values.service_cidr }}
+apiServer:
+  certSANs:
+    - {{ $control }}
+    - {{ .session.pool.api }}
+{{- if .session.pool.api_public }}
+    - {{ .session.pool.api_public }}
+{{- end }}
+{{- if .session.domain }}
+    - api.{{ .session.domain }}
+{{- end }}
+certificateValidityPeriod: 87600h0m0s  # a paused session can be older than kubeadm's one year
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
