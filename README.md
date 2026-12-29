@@ -7,13 +7,13 @@ You choose how the cluster is made:
 
 | `--k8s` | VMs | Nodes |
 |---|---|---|
-| `k3s` (the default) | `main`, `node1` | a k3s server and an agent; both run your pods |
-| `kind` | `main` | one, a container in the VM's Docker |
-| `kubeadm` | `main`, `node1` | a control plane and a worker, with flannel; only the worker runs your pods |
+| `k3s` (the default) | `control`, `node1` | a k3s server and an agent; both run your pods |
+| `kind` | `control` | one, a container in the VM's Docker |
+| `kubeadm` | `control`, `node1` | a control plane and a worker, with flannel; only the worker runs your pods |
 
 | VM | CPUs | Memory |
 |---|---|---|
-| `main` | 4 | 8 GiB |
+| `control` | 4 | 8 GiB |
 | `node1` | 2 | 2 GiB |
 
 The cluster is bare. It has no ingress controller and no add-ons: install what you want to try.
@@ -28,11 +28,11 @@ wheels spot start kubernetes --name demo --k8s kubeadm    # or with kubeadm
 
 A session is one cluster, and keeps its strategy. For another, start another session.
 
-On a small server, give `main` less memory, down to 4 GiB: `--memory main=4Gi`.
+On a small server, give `control` less memory, down to 4 GiB: `--memory control=4Gi`.
 
 ## Use kubectl
 
-In `main` it's ready:
+In `control` it's ready:
 
 ```bash
 wheels spot shell demo
@@ -43,7 +43,7 @@ On your own machine, ask wheels for a kubeconfig. First see [which case is yours
 in a private subnet, expose the API once, before you ask.
 
 ```bash
-wheels spot expose demo main 6443              # only in a private subnet
+wheels spot expose demo control 6443           # only in a private subnet
 (umask 077; wheels spot kubeconfig demo > demo.yaml)
 export KUBECONFIG=$PWD/demo.yaml
 kubectl get nodes
@@ -70,7 +70,7 @@ There's nothing to install for this. With names set up in wheels, the Service is
 Who reaches the API and the Services depends on where the session's subnet is.
 
 **Private**, unless you ask for more. Each Service gets an address of the session's own subnet,
-from `.200` to `.249`, and only the session's network reaches it. From `main`, for example:
+from `.200` to `.249`, and only the session's network reaches it. From `control`, for example:
 
 ```bash
 curl http://<EXTERNAL-IP>/
@@ -80,7 +80,7 @@ To reach the Service from your home network, expose its node port:
 
 ```bash
 kubectl get service web -o 'jsonpath={.spec.ports[0].nodePort}'
-wheels spot expose demo main <node port>       # prints the server's port that leads to it
+wheels spot expose demo control <node port>    # prints the server's port that leads to it
 ```
 
 An exposed port has no login of its own: anyone in your home network can open it. The API still asks
