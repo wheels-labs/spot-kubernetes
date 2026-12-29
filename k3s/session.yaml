@@ -1,0 +1,22 @@
+# What k3s must know of the session. It's read after config.yaml, and what's here counts.
+{{- $me := index .session.vms .vm }}
+node-name: {{ .vm }}
+node-ip: {{ $me.address }}
+token-file: /etc/rancher/k3s/token
+{{- if eq .vm "control" }}
+advertise-address: {{ $me.address }}
+https-listen-port: 6443
+write-kubeconfig-mode: "0600"
+# With the +, these are added to the names in config.yaml.
+tls-san+:
+  - {{ $me.address }}
+  - {{ .session.pool.api }}
+{{- if .session.pool.api_public }}
+  - {{ .session.pool.api_public }}
+{{- end }}
+{{- if .session.domain }}
+  - api.{{ .session.domain }}
+{{- end }}
+{{- else }}
+server: https://{{ .session.pool.api }}:6443
+{{- end }}

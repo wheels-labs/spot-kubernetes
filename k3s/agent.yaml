@@ -1,0 +1,3 @@
+# The config of the k3s agents, as https://docs.k3s.io/cli/agent has it, such as
+#   node-label: [disk=fast]
+# They need nothing here: what they must know of the session is in session.yaml.
