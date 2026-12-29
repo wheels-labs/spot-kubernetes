@@ -58,8 +58,8 @@ step "a Service"
 in_control "kubectl create deployment web --image registry.k8s.io/e2e-test-images/agnhost:2.53 -- /agnhost netexec --http-port=80
 kubectl expose deployment web --type LoadBalancer --port 80
 kubectl rollout status deployment/web --timeout=180s" >/dev/null
-private=$(in_control "kubectl get service web -o 'jsonpath={.status.loadBalancer.ingress[0].ip}'")
-[ "${private##*.}" = 200 ]
+address() { private=$(in_control "kubectl get service web -o 'jsonpath={.status.loadBalancer.ingress[0].ip}'") && [ "${private##*.}" = 200 ]; }
+until_ok "the Service's address, .200" address
 api=${private%.*}.250
 
 public=$(wheels spot status "$session" | sed -n 's/^ *service default\/web 80\/TCP: \([0-9.]*\).*/\1/p')
